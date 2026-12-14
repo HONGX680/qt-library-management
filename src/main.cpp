@@ -1,43 +1,64 @@
 #include "app/main_window.h"
 #include "accounts/auth_service.h"
-#include "accounts/in_memory_account_repository.h"
 #include "accounts/login_dialog.h"
 #include "accounts/password_hasher.h"
 #include "accounts/reader_account_service.h"
+#include "accounts/sqlite_account_repository.h"
+#include "app/library_database.h"
+#include "catalog/book_service.h"
+#include "circulation/circulation_service.h"
 
 #include <QApplication>
+#include <QCommandLineOption>
+#include <QCommandLineParser>
 #include <QCoreApplication>
+#include <QDir>
+#include <QInputDialog>
+#include <QLineEdit>
+#include <QMessageBox>
 #include <QPointer>
+#include <QRegularExpression>
+#include <QStandardPaths>
 
 namespace {
-QList<AccountRecord> createDemoAccounts(const PasswordHasher &passwordHasher)
+bool initializeAdministrator(LibraryDatabase &database, const PasswordHasher &hasher)
 {
-    return {
-        {1,
-         QStringLiteral("admin"),
-         QStringLiteral("系统管理员"),
-         passwordHasher.hashPassword(QStringLiteral("Admin123")),
-         UserRole::Admin,
-         true},
-        {2,
-         QStringLiteral("reader"),
-         QStringLiteral("示例读者"),
-         passwordHasher.hashPassword(QStringLiteral("Reader123")),
-         UserRole::Reader,
-         true},
-        {3,
-         QStringLiteral("disabled_reader"),
-         QStringLiteral("已停用读者"),
-         passwordHasher.hashPassword(QStringLiteral("Reader123")),
-         UserRole::Reader,
-         false},
-        {4,
-         QStringLiteral("loan_reader"),
-         QStringLiteral("借阅中读者"),
-         passwordHasher.hashPassword(QStringLiteral("Reader123")),
-         UserRole::Reader,
-         true},
-    };
+    const auto title = QStringLiteral("创建初始管理员");
+    const QRegularExpression validUsername(QStringLiteral("^[A-Za-z0-9_.-]{3,32}$"));
+    bool accepted = false;
+    QString username;
+    do {
+        username = QInputDialog::getText(
+            nullptr, title, QStringLiteral("设置管理员用户名（3–32 位字母、数字、点、横线或下划线）"),
+            QLineEdit::Normal, username, &accepted).trimmed();
+        if (!accepted)
+            return false;
+    } while (!validUsername.match(username).hasMatch());
+
+    for (;;) {
+        const auto password = QInputDialog::getText(
+            nullptr, title, QStringLiteral("设置管理员密码（6–72 个字符）"),
+            QLineEdit::Password, {}, &accepted);
+        if (!accepted)
+            return false;
+        if (password.size() < 6 || password.size() > 72)
+            continue;
+        const auto confirm = QInputDialog::getText(
+            nullptr, title, QStringLiteral("再次输入管理员密码"),
+            QLineEdit::Password, {}, &accepted);
+        if (!accepted)
+            return false;
+        if (password != confirm) {
+            QMessageBox::warning(nullptr, title, QStringLiteral("两次输入的密码不同，请重新设置。"));
+            continue;
+        }
+
+        QString error;
+        if (database.createInitialAdmin(username, hasher.hashPassword(password), &error))
+            return true;
+        QMessageBox::critical(nullptr, title, error);
+        return false;
+    }
 }
 
 QString applicationStyleSheet()
@@ -328,10 +349,19 @@ QString applicationStyleSheet()
 class ApplicationController
 {
 public:
-    ApplicationController(AuthService &authService, ReaderAccountService &readerService)
+    ApplicationController(AuthService &authService, ReaderAccountService &readerService,
+                          CatalogService &catalogService, CirculationService &circulation)
         : m_authService(authService)
         , m_readerService(readerService)
+        , m_catalogService(catalogService)
+        , m_circulation(circulation)
     {
+    }
+
+    ~ApplicationController()
+    {
+        delete m_mainWindow.data();
+        delete m_loginDialog.data();
     }
 
     void start()
@@ -358,7 +388,7 @@ private:
 
     void showMainWindow(const UserSession &session)
     {
-        auto *window = new MainWindow(session, m_readerService);
+        auto *window = new MainWindow(session, m_readerService, m_catalogService, m_circulation);
         m_mainWindow = window;
         window->setAttribute(Qt::WA_DeleteOnClose);
 
@@ -373,6 +403,8 @@ private:
 
     AuthService &m_authService;
     ReaderAccountService &m_readerService;
+    CatalogService &m_catalogService;
+    CirculationService &m_circulation;
     QPointer<QWidget> m_loginDialog;
     QPointer<QWidget> m_mainWindow;
 };
@@ -386,16 +418,54 @@ int main(int argc, char *argv[])
     QApplication::setStyle(QStringLiteral("Fusion"));
     application.setStyleSheet(applicationStyleSheet());
 
-    PasswordHasher passwordHasher;
-    InMemoryAccountRepository accountRepository(createDemoAccounts(passwordHasher));
+    QCommandLineParser parser;
+    parser.setApplicationDescription(QStringLiteral("Qt 图书馆管理系统"));
+    parser.addHelpOption();
+    const QCommandLineOption demoOption(QStringLiteral("demo"),
+                                        QStringLiteral("使用独立的演示数据库"));
+    const QCommandLineOption databaseOption(QStringLiteral("database"),
+                                            QStringLiteral("指定 SQLite 数据库文件"),
+                                            QStringLiteral("path"));
+    parser.addOption(demoOption);
+    parser.addOption(databaseOption);
+    parser.process(application);
 
-    // The active-loan check is replaced by the circulation module during integration.
-    ReaderAccountService readerService(accountRepository, passwordHasher, [](int readerId) {
-        return readerId == 4;
+    const bool demo = parser.isSet(demoOption);
+    QString databasePath = parser.value(databaseOption);
+    if (!parser.isSet(databaseOption)) {
+        const auto dataDirectory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+        if (!dataDirectory.isEmpty()) {
+            const auto filename = demo ? QStringLiteral("library-demo.sqlite3") : QStringLiteral("library.sqlite3");
+            databasePath = QDir(dataDirectory).filePath(filename);
+        }
+    }
+    const auto startupTitle = QStringLiteral("图书馆数据库");
+    PasswordHasher passwordHasher;
+    LibraryDatabase database;
+    QString error;
+    if (!database.open(databasePath, &error) || (demo && !database.seedDemo(passwordHasher, &error))) {
+        QMessageBox::critical(nullptr, startupTitle, error);
+        return 1;
+    }
+    if (!demo) {
+        const auto hasUsers = database.hasUsers(&error);
+        if (!hasUsers) {
+            QMessageBox::critical(nullptr, startupTitle, error);
+            return 1;
+        }
+        if (!*hasUsers && !initializeAdministrator(database, passwordHasher))
+            return 0;
+    }
+
+    SqliteAccountRepository accountRepository(database.database());
+    CatalogService catalogService(database.database());
+    CirculationService circulation(database.database());
+    ReaderAccountService readerService(accountRepository, passwordHasher, [&circulation](int readerId) {
+        return circulation.hasOutstandingLoans(readerId);
     });
     AuthService authService(accountRepository, passwordHasher);
 
-    ApplicationController controller(authService, readerService);
+    ApplicationController controller(authService, readerService, catalogService, circulation);
     controller.start();
     return application.exec();
 }

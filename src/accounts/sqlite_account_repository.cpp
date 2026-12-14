@@ -154,20 +154,18 @@ AccountOperationResult SqliteAccountRepository::updateReader(const AccountRecord
     QSqlQuery query(m_database);
     if (replacePassword) {
         query.prepare(QStringLiteral(
-            "UPDATE users SET username = ?, display_name = ?, password_hash = ?, "
-            "is_active = ? WHERE id = ? AND role = 'reader'"));
-        query.addBindValue(account.username);
-        query.addBindValue(account.displayName);
-        query.addBindValue(account.passwordHash);
-        query.addBindValue(account.isActive ? 1 : 0);
-        query.addBindValue(account.id);
-    } else {
-        query.prepare(QStringLiteral(
-            "UPDATE users SET username = ?, display_name = ?, is_active = ? "
+            "UPDATE users SET username = ?, display_name = ?, password_hash = ? "
             "WHERE id = ? AND role = 'reader'"));
         query.addBindValue(account.username);
         query.addBindValue(account.displayName);
-        query.addBindValue(account.isActive ? 1 : 0);
+        query.addBindValue(account.passwordHash);
+        query.addBindValue(account.id);
+    } else {
+        query.prepare(QStringLiteral(
+            "UPDATE users SET username = ?, display_name = ? "
+            "WHERE id = ? AND role = 'reader'"));
+        query.addBindValue(account.username);
+        query.addBindValue(account.displayName);
         query.addBindValue(account.id);
     }
 
@@ -198,6 +196,11 @@ AccountOperationResult SqliteAccountRepository::setReaderActive(int id, bool isA
     query.addBindValue(isActive ? 1 : 0);
     query.addBindValue(id);
     if (!query.exec()) {
+        if (query.lastError().databaseText().contains(QStringLiteral("reader_has_active_loans"))) {
+            return AccountOperationResult::failure(
+                AccountError::ActiveLoans,
+                QStringLiteral("该读者仍有未归还图书，归还后再停用账号"));
+        }
         qWarning() << "Failed to update reader status:" << query.lastError().text();
         return storageFailure();
     }

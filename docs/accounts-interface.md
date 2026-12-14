@@ -13,7 +13,7 @@
 
 业务接口接收 `UserSession`，至少检查 `session.isValid()`、`session.role` 和记录归属。界面不应自行拼接角色权限判断。
 
-账号相关的写入通过 `IAccountRepository` 完成。三号实现 SQLite 仓储时需保证：
+账号相关的写入通过 `IAccountRepository` 完成。SQLite 仓储遵循以下约定。
 
 - `users.username` 唯一。
 - `users.password_hash` 保存 `PasswordHasher::hashPassword()` 的完整字符串，不保存明文。
@@ -21,7 +21,7 @@
 - `updateReader()` 在 `replacePassword = false` 时保留原密码哈希。
 - 停用只修改 `is_active`，不删除账号和历史借阅记录。
 
-三项仓库现已提供 `SqliteAccountRepository`。三号初始化 `QSqlDatabase` 后可直接注入：
+主程序初始化共享的 `QSqlDatabase` 后，将 `SqliteAccountRepository` 注入账号服务。
 
 ```cpp
 SqliteAccountRepository accountRepository(database);
@@ -39,15 +39,6 @@ WHERE reader_id = ? AND returned_at IS NULL
 LIMIT 1;
 ```
 
-## 当前演示数据
+## 演示数据
 
-首版界面暂用内存仓储以便独立联调：
-
-| 用户名 | 密码 | 角色 | 状态 |
-| --- | --- | --- | --- |
-| `admin` | `Admin123` | 管理员 | 正常 |
-| `reader` | `Reader123` | 读者 | 正常 |
-| `disabled_reader` | `Reader123` | 读者 | 已停用 |
-| `loan_reader` | `Reader123` | 读者 | 模拟有未还图书 |
-
-这些是虚构联调数据。数据库接入后，入口仓储可替换为 `SqliteAccountRepository`。
+以 `--demo` 启动时，应用在独立 SQLite 演示库中创建虚构账号和借阅数据。可以尝试用 `demo-reader-disabled` 和演示读者密码登录，检查停用拦截。其他账号与操作步骤见 [启动与联调](../README.md#启动与联调)。
