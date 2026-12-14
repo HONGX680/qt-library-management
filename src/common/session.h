@@ -2,9 +2,7 @@
 
 #include <QString>
 
-// 共享会话类型（草案）。
-// 正式版本由 4 号在 src/accounts/ 提供；字段与语义需在第一次联调前与 3 号、4 号确认。
-// 1 号模块只依赖：userId 是否有效、role 是否为 admin。
+// 全项目共享会话类型，由四号账号模块负责创建。
 enum class UserRole {
     Unknown = 0,
     Admin = 1,
@@ -13,6 +11,7 @@ enum class UserRole {
 
 struct UserSession {
     int userId = 0;
+    QString username;
     UserRole role = UserRole::Unknown;
     QString displayName;
 

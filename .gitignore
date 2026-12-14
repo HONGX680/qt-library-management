@@ -2,16 +2,26 @@
 build/
 build-*/
 build-local/
+dist/
+debug/
+release/
 .test-work/
+.qmake.stash
+Makefile
+Makefile.*
 *.log
 *.o
 *.obj
 *.exe
 *.dll
 *.a
-moc_*.cpp
+*.lib
+
+# Qt 生成文件
+moc_*
 ui_*.h
 qrc_*.cpp
+object_script.*
 
 # 编辑器和 Qt Creator 本地配置
 .vscode/
@@ -19,12 +29,19 @@ qrc_*.cpp
 CMakeUserPresets.json
 *.pro.user
 *.pro.user.*
+*.qmlproject.user
+*.qmlproject.user.*
 
-# 演示材料 / 假数据预览工程（构建产物与展示物不进公共仓库）
+# 演示材料 / 本地预览
 QT演示材料/
 预览工程/
 
-# 数据库文件（真实数据不进仓库）
+# 数据库文件与真实数据
 *.db
 *.sqlite
 *.sqlite3
+data/
+
+# 操作系统文件
+Thumbs.db
+.DS_Store
