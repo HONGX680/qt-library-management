@@ -2,8 +2,13 @@
 
 #include "accounts/reader_account_service.h"
 #include "accounts/reader_management_page.h"
-#include "library_brand_widget.h"
+#include "catalog/admin_catalog_page.h"
+#include "catalog/admin_loan_page.h"
+#include "circulation/circulation_service.h"
 #include "image_backdrop_widget.h"
+#include "library_brand_widget.h"
+#include "reader/myloanspage.h"
+#include "reader/searchbookpage.h"
 
 #include <QFrame>
 #include <QHBoxLayout>
@@ -17,7 +22,7 @@
 #include <QVBoxLayout>
 
 namespace {
-QWidget *makePendingPage(const QString &title, QWidget *parent)
+QWidget *makeContentPage(const QString &title, QWidget *content, QWidget *parent)
 {
     auto *page = new QWidget(parent);
     page->setObjectName(QStringLiteral("ContentPage"));
@@ -32,13 +37,9 @@ QWidget *makePendingPage(const QString &title, QWidget *parent)
     rule->setObjectName(QStringLiteral("PageRule"));
     rule->setFrameShape(QFrame::HLine);
 
-    auto *emptyLabel = new QLabel(QStringLiteral("内容待接入"), page);
-    emptyLabel->setObjectName(QStringLiteral("EmptyState"));
-    emptyLabel->setAlignment(Qt::AlignCenter);
-
     layout->addWidget(titleLabel);
     layout->addWidget(rule);
-    layout->addWidget(emptyLabel, 1);
+    layout->addWidget(content, 1);
     return page;
 }
 
@@ -150,9 +151,11 @@ QWidget *makeHeaderUserArea(const UserSession &session, QWidget *parent)
 
 MainWindow::MainWindow(const UserSession &session,
                        ReaderAccountService &readerAccountService,
+                       CatalogService &catalogService,
+                       CirculationService &circulationService,
                        QWidget *parent)
     : QMainWindow(parent)
-    , m_session(session)
+    , m_readerService(catalogService, circulationService)
 {
     setWindowTitle(QStringLiteral("图书管理系统 - %1")
                        .arg(session.isAdmin() ? QStringLiteral("馆员工作台")
@@ -275,28 +278,61 @@ MainWindow::MainWindow(const UserSession &session,
         sidebarStack->addWidget(makeReaderSidebar(readerPage, sidebarStack));
 
         m_navigation->addTab(QStringLiteral("图书管理"));
-        m_pages->addWidget(makePendingPage(QStringLiteral("图书管理"), m_pages));
+        auto *catalogPage = new AdminCatalogPage(&catalogService, session, m_pages);
+        auto *catalogSection = makeContentPage(QStringLiteral("图书管理"), catalogPage, m_pages);
+        m_pages->addWidget(catalogSection);
         sidebarStack->addWidget(makeSectionSidebar(QStringLiteral("馆藏资源"),
                                                    QStringLiteral("图书列表"),
                                                    sidebarStack));
 
         m_navigation->addTab(QStringLiteral("借阅记录"));
-        m_pages->addWidget(makePendingPage(QStringLiteral("借阅记录"), m_pages));
+        auto *loanPage = new AdminLoanPage(&circulationService, session, m_pages);
+        auto *loanSection = makeContentPage(QStringLiteral("借阅记录"), loanPage, m_pages);
+        m_pages->addWidget(loanSection);
         sidebarStack->addWidget(makeSectionSidebar(QStringLiteral("借阅服务"),
                                                    QStringLiteral("借阅记录"),
                                                    sidebarStack));
+        connect(m_pages, &QStackedWidget::currentChanged, this,
+                [this, readerPage, catalogPage, catalogSection, loanPage, loanSection](int index) {
+                    QWidget *page = m_pages->widget(index);
+                    if (page == readerPage)
+                        readerPage->refresh();
+                    else if (page == catalogSection)
+                        catalogPage->refresh();
+                    else if (page == loanSection)
+                        loanPage->refresh();
+                });
     } else {
+        const auto readerSession = ReaderServiceAdapter::readerSession(session);
         m_navigation->addTab(QStringLiteral("图书查询"));
-        m_pages->addWidget(makePendingPage(QStringLiteral("图书查询"), m_pages));
+        auto *searchPage = new SearchBookPage(&m_readerService, readerSession, m_pages);
+        auto *searchSection = makeContentPage(QStringLiteral("图书查询"), searchPage, m_pages);
+        m_pages->addWidget(searchSection);
         sidebarStack->addWidget(makeSectionSidebar(QStringLiteral("馆藏查询"),
                                                    QStringLiteral("图书检索"),
                                                    sidebarStack));
 
         m_navigation->addTab(QStringLiteral("我的借阅"));
-        m_pages->addWidget(makePendingPage(QStringLiteral("我的借阅"), m_pages));
+        auto *loanPage = new MyLoansPage(&m_readerService, readerSession, m_pages);
+        auto *loanSection = makeContentPage(QStringLiteral("我的借阅"), loanPage, m_pages);
+        m_pages->addWidget(loanSection);
         sidebarStack->addWidget(makeSectionSidebar(QStringLiteral("借阅服务"),
                                                    QStringLiteral("我的借阅"),
                                                    sidebarStack));
+        const auto refreshReaderPages = [searchPage, loanPage] {
+            searchPage->reload();
+            loanPage->reload();
+        };
+        connect(searchPage, &SearchBookPage::libraryDataChanged, this, refreshReaderPages);
+        connect(loanPage, &MyLoansPage::libraryDataChanged, this, refreshReaderPages);
+        connect(m_pages, &QStackedWidget::currentChanged, this,
+                [this, searchPage, searchSection, loanPage, loanSection](int index) {
+                    QWidget *page = m_pages->widget(index);
+                    if (page == searchSection)
+                        searchPage->reload();
+                    else if (page == loanSection)
+                        loanPage->reload();
+                });
     }
 
     m_navigation->setCurrentIndex(0);

@@ -22,7 +22,18 @@ HEADERS += \
     src/accounts/sqlite_account_repository.h \
     src/app/image_backdrop_widget.h \
     src/app/library_brand_widget.h \
-    src/app/main_window.h
+    src/app/library_database.h \
+    src/app/main_window.h \
+    src/app/reader_service_adapter.h \
+    src/catalog/admin_catalog_page.h \
+    src/catalog/admin_loan_page.h \
+    src/catalog/book_dialog.h \
+    src/catalog/book_service.h \
+    src/circulation/circulation_service.h \
+    src/reader/booktablemodel.h \
+    src/reader/loantablemodel.h \
+    src/reader/myloanspage.h \
+    src/reader/searchbookpage.h
 
 SOURCES += \
     src/main.cpp \
@@ -37,4 +48,15 @@ SOURCES += \
     src/accounts/sqlite_account_repository.cpp \
     src/app/image_backdrop_widget.cpp \
     src/app/library_brand_widget.cpp \
-    src/app/main_window.cpp
+    src/app/library_database.cpp \
+    src/app/main_window.cpp \
+    src/app/reader_service_adapter.cpp \
+    src/catalog/admin_catalog_page.cpp \
+    src/catalog/admin_loan_page.cpp \
+    src/catalog/book_dialog.cpp \
+    src/catalog/book_service.cpp \
+    src/circulation/circulation_service.cpp \
+    src/reader/booktablemodel.cpp \
+    src/reader/loantablemodel.cpp \
+    src/reader/myloanspage.cpp \
+    src/reader/searchbookpage.cpp

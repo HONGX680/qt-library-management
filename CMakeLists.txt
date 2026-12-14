@@ -36,7 +36,6 @@ add_library(accounts_core STATIC
     src/accounts/reader_management_page.cpp
     src/app/image_backdrop_widget.cpp
     src/app/library_brand_widget.cpp
-    src/app/main_window.cpp
 )
 
 target_include_directories(accounts_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -44,11 +43,23 @@ target_link_libraries(accounts_core
     PUBLIC Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Sql Qt6::Network
 )
 
+add_library(library_core STATIC
+    src/app/library_database.cpp
+    src/app/main_window.cpp
+    src/app/reader_service_adapter.cpp
+    src/circulation/circulation_service.cpp
+    src/reader/booktablemodel.cpp
+    src/reader/loantablemodel.cpp
+    src/reader/myloanspage.cpp
+    src/reader/searchbookpage.cpp
+)
+target_link_libraries(library_core PUBLIC accounts_core catalog_core)
+
 add_executable(qt_library_management
     src/main.cpp
     resources.qrc
 )
-target_link_libraries(qt_library_management PRIVATE accounts_core)
+target_link_libraries(qt_library_management PRIVATE library_core)
 
 enable_testing()
 
@@ -66,7 +77,11 @@ add_executable(tst_accounts tests/accounts/tst_accounts.cpp)
 target_link_libraries(tst_accounts PRIVATE accounts_core Qt6::Test)
 add_test(NAME accounts COMMAND tst_accounts)
 
-foreach(test_name catalog_service catalog_ui accounts)
+add_executable(tst_library_integration tests/integration/tst_library_integration.cpp resources.qrc)
+target_link_libraries(tst_library_integration PRIVATE library_core Qt6::Test)
+add_test(NAME library_integration COMMAND tst_library_integration)
+
+foreach(test_name catalog_service catalog_ui accounts library_integration)
     set_tests_properties(${test_name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
 

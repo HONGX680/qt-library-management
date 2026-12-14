@@ -41,4 +41,12 @@ CREATE TABLE IF NOT EXISTS loans (
 CREATE UNIQUE INDEX IF NOT EXISTS loans_one_open_per_reader_book
     ON loans (reader_id, book_id) WHERE returned_at IS NULL;
 
+CREATE TRIGGER IF NOT EXISTS readers_keep_active_while_borrowing
+BEFORE UPDATE OF is_active ON users
+WHEN OLD.role = 'reader' AND OLD.is_active = 1 AND NEW.is_active = 0
+     AND EXISTS (SELECT 1 FROM loans WHERE reader_id = OLD.id AND returned_at IS NULL)
+BEGIN
+    SELECT RAISE(ABORT, 'reader_has_active_loans');
+END;
+
 COMMIT;
