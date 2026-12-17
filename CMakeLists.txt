@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.21)
+﻿cmake_minimum_required(VERSION 3.21)
 
 project(QtLibraryManagement LANGUAGES CXX)
 
@@ -9,8 +9,8 @@ set(CMAKE_AUTORCC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Sql Network Test)
 
-# 测试与演示共用的建表脚本（正式版本由 3 号的 db/schema.sql 提供）。
-set(CATALOG_SCHEMA_FILE "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/schema_contract.sql")
+# 测试与演示直接使用 3 号维护的正式建表脚本。
+set(CATALOG_SCHEMA_FILE "${CMAKE_CURRENT_SOURCE_DIR}/db/schema.sql")
 
 add_library(catalog_core STATIC
     src/common/session.cpp

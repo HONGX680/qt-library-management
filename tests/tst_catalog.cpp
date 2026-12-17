@@ -1,4 +1,4 @@
-#include "catalog/book_service.h"
+﻿#include "catalog/book_service.h"
 #include "common/session.h"
 
 #include <QDir>
@@ -9,7 +9,7 @@
 #include <QtTest>
 
 #ifndef CATALOG_SCHEMA_FILE
-#error "CATALOG_SCHEMA_FILE must point to tests/fixtures/schema_contract.sql"
+#error "CATALOG_SCHEMA_FILE must point to db/schema.sql"
 #endif
 
 namespace {
@@ -21,6 +21,39 @@ bool execSql(QSqlDatabase db, const QString &sql)
     if (!ok)
         qWarning() << "SQL failed:" << sql << query.lastError().text();
     return ok;
+}
+
+// 按分号切分 SQL 脚本，跳过注释，并保持 CREATE TRIGGER ... BEGIN ... END; 的完整性。
+QStringList splitSqlStatements(const QString &script)
+{
+    QStringList statements;
+    QString current;
+    bool inTrigger = false;
+
+    const QStringList lines = script.split(QLatin1Char('\n'));
+    for (const QString &line : lines) {
+        const QString trimmed = line.trimmed();
+        if (trimmed.isEmpty() || trimmed.startsWith(QLatin1String("--")))
+            continue;
+
+        current += line;
+        current += QLatin1Char('\n');
+
+        if (trimmed.startsWith(QLatin1String("CREATE TRIGGER"), Qt::CaseInsensitive)) {
+            inTrigger = true;
+        } else if (inTrigger && trimmed.compare(QLatin1String("END;"), Qt::CaseInsensitive) == 0) {
+            inTrigger = false;
+            statements << current.trimmed();
+            current.clear();
+        } else if (!inTrigger && trimmed.endsWith(QLatin1Char(';'))) {
+            statements << current.trimmed();
+            current.clear();
+        }
+    }
+
+    if (!current.trimmed().isEmpty())
+        statements << current.trimmed();
+    return statements;
 }
 
 UserSession adminSession()
@@ -104,20 +137,10 @@ void TestCatalog::init()
     QFile schema(QStringLiteral(CATALOG_SCHEMA_FILE));
     QVERIFY2(schema.open(QIODevice::ReadOnly | QIODevice::Text), "无法打开建表脚本");
 
-    QString script;
-    const QStringList lines = QString::fromUtf8(schema.readAll()).split(QLatin1Char('\n'));
-    for (const QString &line : lines) {
-        if (line.trimmed().startsWith(QLatin1String("--")))
-            continue;
-        script += line;
-        script += QLatin1Char('\n');
-    }
-    for (const QString &statement : script.split(QLatin1Char(';'))) {
-        const QString trimmed = statement.trimmed();
-        if (trimmed.isEmpty())
-            continue;
-        QVERIFY2(execSql(m_db, trimmed), qPrintable(trimmed));
-    }
+    const QStringList statements = splitSqlStatements(QString::fromUtf8(schema.readAll()));
+    QVERIFY2(!statements.isEmpty(), "建表脚本为空");
+    for (const QString &statement : statements)
+        QVERIFY2(execSql(m_db, statement), qPrintable(statement));
 
     QVERIFY(execSql(m_db, QStringLiteral(
         "INSERT INTO users (id, username, display_name, password_hash, role, is_active) VALUES "
@@ -345,7 +368,7 @@ void TestCatalog::raisingTotalKeepsBorrowedCount()
     CatalogService service(m_db);
     const int bookId = seedBook(QStringLiteral("B-9101"), QStringLiteral("库存测试"),
                                 QStringLiteral("作者"), 2, 1);
-    QVERIFY(seedLoan(bookId, 2, QStringLiteral("2026-03-01T09:00:00"), QString()));
+    QVERIFY(seedLoan(bookId, 2, QStringLiteral("2026-03-01T09:00:00Z"), QString()));
 
     const BookResult result = service.setTotalCount(adminSession(), bookId, 5);
     QVERIFY2(result.ok(), qPrintable(result.message));
@@ -364,7 +387,7 @@ void TestCatalog::totalBelowBorrowedIsRejected()
     CatalogService service(m_db);
     const int bookId = seedBook(QStringLiteral("B-9201"), QStringLiteral("已借光"),
                                 QStringLiteral("作者"), 1, 0);
-    QVERIFY(seedLoan(bookId, 2, QStringLiteral("2026-03-02T10:00:00"), QString()));
+    QVERIFY(seedLoan(bookId, 2, QStringLiteral("2026-03-02T10:00:00Z"), QString()));
 
     const BookResult result = service.setTotalCount(adminSession(), bookId, 0);
     QCOMPARE(result.error, BusinessError::StockBelowBorrowed);
@@ -380,7 +403,7 @@ void TestCatalog::deactivateBlockedWhileLoanOpen()
     CatalogService service(m_db);
     const int bookId = seedBook(QStringLiteral("B-9301"), QStringLiteral("借出中"),
                                 QStringLiteral("作者"), 1, 0);
-    QVERIFY(seedLoan(bookId, 2, QStringLiteral("2026-03-03T11:00:00"), QString()));
+    QVERIFY(seedLoan(bookId, 2, QStringLiteral("2026-03-03T11:00:00Z"), QString()));
 
     const OperationResult result = service.setBookActive(adminSession(), bookId, false);
     QCOMPARE(result.error, BusinessError::HasActiveLoans);
@@ -394,8 +417,8 @@ void TestCatalog::deactivateAfterReturnKeepsHistory()
     CatalogService service(m_db);
     const int bookId = seedBook(QStringLiteral("B-9401"), QStringLiteral("已归还"),
                                 QStringLiteral("作者"), 1, 1);
-    QVERIFY(seedLoan(bookId, 2, QStringLiteral("2026-03-04T08:00:00"),
-                     QStringLiteral("2026-03-06T08:00:00")));
+    QVERIFY(seedLoan(bookId, 2, QStringLiteral("2026-03-04T08:00:00Z"),
+                     QStringLiteral("2026-03-06T08:00:00Z")));
 
     QVERIFY(service.setBookActive(adminSession(), bookId, false).ok());
     QCOMPARE(service.searchBooks(readerSession(), QString()).books.size(), 0);

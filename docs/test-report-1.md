@@ -37,10 +37,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-local.ps1 -Run
 
 ```
 18 passed, 0 failed   (tst_catalog      书目服务与库存规则)
- 8 passed, 0 failed   (tst_catalog_ui   界面装配与渲染)
+12 passed, 0 failed   (tst_catalog_ui   界面装配、统计与长文本查看)
 ```
 
-合计 22 个业务用例 + 4 个生命周期钩子，全部通过。
+合计 26 个业务用例 + 4 个生命周期钩子，全部通过。测试与演示脚本已直接加载 3 号维护的
+正式建表脚本 `db/schema.sql`（含触发器），不再使用独立的 fixture 副本。
 
 ## 4. 服务层用例（`tests/tst_catalog.cpp`）
 
@@ -72,6 +73,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-local.ps1 -Run
 | `inactiveBooksHiddenUntilToggled` | 勾选后多出下架书目且状态为"已下架" | 通过 |
 | `selectionDrivesButtons` | 未选中时三个按钮禁用；选中在架 / 下架行时按钮状态正确 | 通过 |
 | `loanPageRendersRecords` | 借阅记录 5 列渲染，未归还显示"—"，汇总数字正确 | 通过 |
+| `statsLabelReflectsFilters` | 统计标签显示种数 / 册数并标明是否受筛选影响：勾选已下架后变为 3 种 6 册，关键字筛选后变为 1 种 3 册 | 通过 |
+| `thousandCopyDatasetShows68Kinds1000Copies` | 68 种、1,000 册（含 3 种下架）数据集下显示"68 种书目 / 1,000 册馆藏 / 未受筛选影响" | 通过 |
+| `longTextExposesFullContentInTooltip` | 长书名、长作者、编号的 tooltip 为完整内容，且仍可进入编辑对话框 | 通过 |
+| `loanPageExposesFullContentInTooltip` | 借阅记录中的长编号、长书名、读者名在 tooltip 中可查看完整内容 | 通过 |
 | `loanPageShowsFailureMessage` | 接口失败时清空表格并显示业务提示 | 通过 |
 
 ## 6. 界面截图
@@ -96,12 +101,22 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-local.ps1 -Run
 
 ## 8. 已知限制
 
-1. 建表脚本是**测试用契约副本**（`tests/fixtures/schema_contract.sql`），3 号的
-   `db/schema.sql` 落地后应替换，并优先用 3 号的初始化脚本跑同一批用例。
-2. `UserSession` 与错误码是 1 号起草的共享头，等 4 号、3 号的正式版本合并。
-3. 全馆借阅页的数据源在演示程序里是临时 SQL 替身 `DemoTemporaryLoanQuery`，
-   正式联调必须换成 3 号的 `listLoans`。
+1. 已改用 3 号的正式 `db/schema.sql`：测试与演示脚本内置语句切分器，能完整执行其中的触发器。
+   千册演示数据（#6/#10）尚未合入，当前演示库仍为 6 种书目；68 种 / 1,000 册统计已用合成数据用例验证。
+2. 会话类型已采用 4 号的 `src/common/session.h`（含 `username` 字段）；错误码枚举仍为共享草案。
+3. 正式程序的借阅页通过 3 号的 `CirculationService` 提供数据；仅 1 号独立演示程序仍使用
+   `DemoTemporaryLoanQuery` 替身。
 4. 暂无分页、排序切换、批量导入导出；书目列表按书名排序，中文按码位排序，
-   未做拼音排序。
+   未做拼音排序。长文本通过悬停 tooltip 查看完整内容，未做独立详情窗口。
 5. 未做并发压力测试；库存并发只依赖条件 `UPDATE` 与事务保护。
 6. 界面文案是硬编码中文，未接 Qt 翻译文件。
+
+## 9. Issue #7 验收对照
+
+| Issue 要求 | 实现 / 证据 |
+| --- | --- |
+| 明确显示书目种数与馆藏册数，并标明是否受筛选影响 | 图书管理页顶部 `statsLabel`，四段文案（范围 · 种数 · 册数 · 筛选影响），含已下架且无关键字时为"全馆 · N 种 · M 册 · 统计未受筛选影响" |
+| 包含下架书目时千册库显示 68 种、1,000 册 | `thousandCopyDatasetShows68Kinds1000Copies` 用例；截图见 `docs/images/catalog.png` |
+| 长书名 / 作者 / 借阅编号可查看完整内容 | 所有书名、作者、编号单元格 tooltip 为完整文本；借阅记录编号、书名、读者、时间均有 tooltip；图书可双击进入编辑对话框 |
+| 重复编号、总量低于已借、有未还记录下架均有明确反馈 | 服务层用例 `addBookRejectsDuplicateCodeIgnoringCase`、`totalBelowBorrowedIsRejected`、`deactivateBlockedWhileLoanOpen`；界面状态栏 + 弹窗 |
+| 下架后历史借阅仍可查 | `deactivateAfterReturnKeepsHistory`（loans 行保留、管理员仍可取书）；借阅页数据源为 `listLoans` |

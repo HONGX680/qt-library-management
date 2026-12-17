@@ -46,6 +46,7 @@ private:
     QPushButton *m_editButton = nullptr;
     QPushButton *m_deactivateButton = nullptr;
     QPushButton *m_reactivateButton = nullptr;
+    QLabel *m_stats = nullptr;
     QLabel *m_hint = nullptr;
 
     QVector<BookRecord> m_books;

@@ -9,13 +9,12 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
-
-#include <algorithm>
 
 namespace {
 
@@ -95,8 +94,15 @@ AdminCatalogPage::AdminCatalogPage(CatalogService *service, const UserSession &s
     m_hint->setWordWrap(true);
     m_hint->setStyleSheet(QStringLiteral("color: #555;"));
 
+    m_stats = new QLabel(this);
+    m_stats->setObjectName(QStringLiteral("statsLabel"));
+    m_stats->setWordWrap(true);
+    m_stats->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_stats->setStyleSheet(QStringLiteral("color: #222; font-weight: bold;"));
+
     auto *layout = new QVBoxLayout(this);
     layout->addLayout(filterRow);
+    layout->addWidget(m_stats);
     layout->addWidget(m_table, 1);
     layout->addLayout(buttonRow);
     layout->addWidget(m_hint);
@@ -123,6 +129,7 @@ void AdminCatalogPage::refresh()
     if (!result.ok()) {
         m_books.clear();
         m_table->setRowCount(0);
+        m_stats->setText(QStringLiteral("统计不可用：图书加载失败"));
         showFailure(QStringLiteral("加载图书失败"), result.message);
         return;
     }
@@ -135,9 +142,14 @@ void AdminCatalogPage::refresh()
 
         auto *codeItem = readOnlyItem(book.code);
         codeItem->setData(Qt::UserRole, book.id);
+        codeItem->setToolTip(book.code);
         m_table->setItem(row, 0, codeItem);
-        m_table->setItem(row, 1, readOnlyItem(book.title));
-        m_table->setItem(row, 2, readOnlyItem(book.author));
+        auto *titleItem = readOnlyItem(book.title);
+        titleItem->setToolTip(book.title);
+        m_table->setItem(row, 1, titleItem);
+        auto *authorItem = readOnlyItem(book.author);
+        authorItem->setToolTip(book.author);
+        m_table->setItem(row, 2, authorItem);
         m_table->setItem(row, 3, readOnlyItem(QString::number(book.totalCount),
                                               Qt::AlignCenter));
         auto *availableItem = readOnlyItem(QString::number(book.availableCount), Qt::AlignCenter);
@@ -155,12 +167,28 @@ void AdminCatalogPage::refresh()
         m_table->setItem(row, 6, statusItem);
     }
 
-    const int activeCount = static_cast<int>(std::count_if(
-        m_books.cbegin(), m_books.cend(), [](const BookRecord &book) { return book.isActive; }));
+    int copyCount = 0;
+    for (const BookRecord &book : m_books)
+        copyCount += book.totalCount;
+
+    const bool keywordFiltered = !m_keyword->text().trimmed().isEmpty();
+    const bool includeInactive = m_showInactive->isChecked();
+    const QString scope = keywordFiltered
+        ? QStringLiteral("当前筛选结果（关键字）")
+        : (includeInactive ? QStringLiteral("全馆（含已下架）")
+                           : QStringLiteral("在架书目（不含已下架）"));
+    const bool affected = keywordFiltered || !includeInactive;
+    const QLocale locale(QLocale::Chinese, QLocale::China);
+    m_stats->setText(QStringLiteral("%1：%2 种书目，%3 册馆藏 · %4")
+                         .arg(scope)
+                         .arg(locale.toString(m_books.size()))
+                         .arg(locale.toString(copyCount))
+                         .arg(affected ? QStringLiteral("统计受筛选影响")
+                                       : QStringLiteral("统计未受筛选影响")));
+
     m_hint->setStyleSheet(QStringLiteral("color: #555;"));
-    m_hint->setText(QStringLiteral("共 %1 条书目，%2 条在架。库存中的借出数量由借还业务写入，此处只读。")
-                        .arg(m_books.size())
-                        .arg(activeCount));
+    m_hint->setText(QStringLiteral("库存中的借出数量由借还业务写入，此处只读；"
+                                   "鼠标悬停单元格可查看完整内容。"));
 
     updateButtonState();
 }

@@ -95,13 +95,26 @@ void AdminLoanPage::refresh()
     for (int row = 0; row < result.loans.size(); ++row) {
         const LoanRecord &loan = result.loans.at(row);
 
-        m_table->setItem(row, 0, readOnlyItem(QString::number(loan.id), Qt::AlignCenter));
-        m_table->setItem(row, 1, readOnlyItem(loan.bookCode));
-        m_table->setItem(row, 2, readOnlyItem(loan.bookTitle));
-        m_table->setItem(row, 3, readOnlyItem(loan.readerName));
-        m_table->setItem(row, 4, readOnlyItem(displayTime(loan.borrowedAt)));
-        m_table->setItem(row, 5, readOnlyItem(loan.isReturned() ? displayTime(loan.returnedAt)
-                                                               : QStringLiteral("—")));
+        auto addCell = [&](int column, const QString &text, int alignment, const QString &tooltip) {
+            auto *item = readOnlyItem(text, alignment);
+            item->setToolTip(tooltip.isEmpty() ? text : tooltip);
+            m_table->setItem(row, column, item);
+            return item;
+        };
+
+        addCell(0, QString::number(loan.id), Qt::AlignCenter, QStringLiteral("借阅记录号：%1").arg(loan.id));
+        addCell(1, loan.bookCode, Qt::AlignLeft | Qt::AlignVCenter,
+                QStringLiteral("图书编号：%1").arg(loan.bookCode));
+        addCell(2, loan.bookTitle, Qt::AlignLeft | Qt::AlignVCenter,
+                QStringLiteral("书名：%1").arg(loan.bookTitle));
+        addCell(3, loan.readerName, Qt::AlignLeft | Qt::AlignVCenter,
+                QStringLiteral("读者：%1").arg(loan.readerName));
+        addCell(4, displayTime(loan.borrowedAt), Qt::AlignLeft | Qt::AlignVCenter,
+                QStringLiteral("借出时间（本地时间）：%1").arg(loan.borrowedAt));
+        addCell(5, loan.isReturned() ? displayTime(loan.returnedAt) : QStringLiteral("—"),
+                Qt::AlignLeft | Qt::AlignVCenter,
+                loan.isReturned() ? QStringLiteral("归还时间（本地时间）：%1").arg(loan.returnedAt)
+                                  : QStringLiteral("尚未归还"));
 
         auto *statusItem = readOnlyItem(loan.isReturned() ? QStringLiteral("已归还")
                                                           : QStringLiteral("未归还"),

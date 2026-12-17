@@ -105,7 +105,15 @@ public:
 | --- | --- | --- |
 | 2 号 | 直接构造 `CatalogService` 调 `searchBooks(readerSession, 关键字)`；结果里的 `availableCount` 就是可借数量 | 读者端不要自己写 SQL，也不要过滤 `is_active`（服务已过滤） |
 | 3 号 | `ILoanQuery::listLoans(session)` 的实现；`books` 表的读写字段 | 借书时 `available_count - 1`、还书 `+ 1` 请在事务里做；下架判定依赖 `loans.returned_at` |
-| 4 号 | `UserSession { userId, role, displayName }` 与 `login()` | 4 号正式会话类型落地后，只需替换 `src/common/session.h`，`CatalogService` 调用点不变 |
+| 4 号 | `UserSession { userId, username, role, displayName }` 与 `login()` | 已采用 4 号正式会话类型，`src/common/session.h` 由账号模块维护，调用点不变 |
+
+### 图书管理页行为补充（Issue #7）
+
+- 页面顶部 `statsLabel` 统计当前列表：`范围：N 种书目，M 册馆藏 · 统计受/未受筛选影响`。
+  范围取值为 `全馆（含已下架）`、`在架书目（不含已下架）` 或 `当前筛选结果（关键字）`；
+  关键字为空且勾选"显示已下架"时显示"未受筛选影响"（千册库即 68 种、1,000 册）。
+- 书名、作者、编号单元格均设置完整内容 tooltip；借阅记录页的编号、书名、读者、时间同样
+  带 tooltip。图书行仍可双击进入编辑对话框查看全部字段。
 
 全馆借阅记录页只依赖 `ILoanQuery`，不直接读 `loans` 表：
 
@@ -118,9 +126,8 @@ LoanListResult result = loanQuery->listLoans(adminSession); // 管理员拿到�
 
 ## 7. 待确认
 
-1. `books` / `loans` 的最终建表脚本以 3 号 `db/schema.sql` 为准；当前测试用
-   `tests/fixtures/schema_contract.sql`，字段与规划一致。
-2. `UserSession` 正式定义（4 号）与错误码公共头（3 号）确认后，删除两份草案头文件的
-   "草案" 标记。
+1. `books` / `loans` 的建表脚本以 3 号 `db/schema.sql` 为准；1 号测试与演示脚本现已直接
+   加载该文件（含触发器），不再维护独立 fixture。
+2. `UserSession` 已采用 4 号正式定义；错误码公共头（3 号）确认后删除"草案"标记。
 3. 下架时 "有未归还记录" 的判定，如 3 号在借还事务中已做前置校验，1 号这一层仍保留，
    作为界面误操作的最后一道防线。
